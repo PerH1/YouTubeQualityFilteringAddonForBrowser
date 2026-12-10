@@ -1,0 +1,8 @@
+{
+  "name": "youtube-quality-filter",
+  "version": "1.0.5",
+  "private": true,
+  "type": "module",
+  "scripts": {"test": "node --test tests/*.test.mjs", "test:chrome": "node tests/chrome.mjs"},
+  "engines": {"node": ">=22"}
+}

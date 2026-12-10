@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YouTube Quality Filter</title>
+  <link rel="stylesheet" href="popup.css">
+  <script defer src="core.js"></script>
+  <script defer src="popup.js"></script>
+</head>
+<body>
+  <header>
+    <div><h1>YouTube Quality Filter</h1><p id="mode">Lokalt filter för YouTube</p></div>
+    <label class="master"><input id="enabled" type="checkbox" aria-label="Aktivera tillägget"></label>
+  </header>
+  <main>
+    <div class="stats">
+      <div><strong id="analyzed">0</strong><span>Analyserade</span></div>
+      <div><strong id="blockedCount">0</strong><span>Blockerade</span></div>
+    </div>
+    <section class="pane" aria-label="Filtrering">
+      <label class="range" for="threshold">Filtreringsnivå <output id="thresholdValue"></output></label>
+      <input id="threshold" type="range" min="0" max="80" step="5">
+      <p class="hint">Högre nivå döljer fler videor när flera varningssignaler finns.</p>
+      <label class="setting">Filtrera AI-bedömda kanaler och skräpmönster<input id="aiSpam" type="checkbox"></label>
+      <label class="setting">Clickbaitfilter<input id="clickbait" type="checkbox"></label>
+      <label class="setting">Dölj Shorts<input id="hideShorts" type="checkbox"></label>
+      <label class="setting">Visa kvalitetspoäng<input id="showScores" type="checkbox"></label>
+      <label class="setting">Prioritera vitlistade kanaler<input id="prioritize" type="checkbox"></label>
+      <label class="setting columns" for="homeColumns">Videor per rad på startsidan
+        <select id="homeColumns">
+          <option value="auto">Automatiskt</option>
+          <option value="youtube">YouTubes standard</option>
+          <option value="2">2</option>
+          <option value="3">3</option>
+          <option value="4">4</option>
+          <option value="5">5</option>
+          <option value="6">6</option>
+          <option value="7">7</option>
+          <option value="8">8</option>
+          <option value="9">9</option>
+          <option value="10">10</option>
+        </select>
+      </label>
+      <button id="reveal">Visa filtrerade i 10 minuter</button>
+    </section>
+    <details class="pane">
+      <summary>Kanallistor</summary>
+      <label for="blocked">Svartlista</label>
+      <textarea id="blocked" rows="5" spellcheck="false"></textarea>
+      <label for="trusted">Vitlista</label>
+      <textarea id="trusted" rows="5" spellcheck="false"></textarea>
+      <p class="hint">En kanal per rad. Använd helst @handle, kanal-ID eller kanalens URL. Svartlistan stöder även exakta kanalnamn.</p>
+      <button id="saveLists">Spara kanallistor</button>
+    </details>
+    <details class="pane">
+      <summary>Lokal AI med Ollama</summary>
+      <label class="setting">Analysera med Ollama<input id="ollama" type="checkbox"></label>
+      <label for="model">Installerad modell</label>
+      <select id="model"><option value="">Välj modell</option></select>
+      <button id="loadModels">Hämta modeller</button>
+      <p class="hint">Ansluter till localhost:11434. Lägg till detta ursprung i Ollama vid HTTP 403.</p>
+      <input id="origin" type="text" readonly aria-label="Tilläggets ursprung">
+    </details>
+    <details class="pane">
+      <summary>Faktakontroll</summary>
+      <label class="setting">Aktivera faktakontroll<input id="factCheck" type="checkbox"></label>
+      <label class="setting">Dölj källgranskade felaktigheter<input id="blockFalse" type="checkbox"></label>
+      <p class="hint">Öppna Kvalitet på en video för att granska påståenden. Valfri Google-sökning skickar texten i påståendet när du klickar på Sök.</p>
+      <label for="factKey">Google Fact Check API-nyckel</label>
+      <input id="factKey" type="password" placeholder="Valfri, sparas lokalt" autocomplete="off">
+      <button id="saveKey">Anslut Google</button>
+      <button id="removeKey">Koppla från</button>
+    </details>
+    <details class="pane">
+      <summary>Import, export och återställning</summary>
+      <button id="export">Exportera JSON</button>
+      <button id="exportLog">Exportera filtreringslogg</button>
+      <button id="exportAdGuard">Exportera dolda videor för AdGuard</button>
+      <p class="hint">AdGuard-listan gäller i webbläsaren. Filtreringsloggen innehåller titlar och orsaker.</p>
+      <button id="import">Importera JSON</button>
+      <input id="file" type="file" accept=".json,application/json" hidden>
+      <button id="reset">Återställ standardinställningar</button>
+    </details>
+  </main>
+  <footer id="status" role="status"></footer>
+</body>
+</html>

@@ -1,0 +1,37 @@
+* { box-sizing: border-box; }
+:root { color-scheme: dark; font: 13px/1.45 system-ui, sans-serif; color: #eaf1f8; background: #101721; }
+body { margin: 0; width: 360px; }
+header { display: flex; justify-content: space-between; align-items: center; padding: 15px 16px 10px; }
+h1 { margin: 0; font-size: 19px; letter-spacing: -.025em; }
+p { margin: 4px 0; }
+header p, .hint, .stats span { color: #a7b6c8; }
+main { display: grid; gap: 7px; padding: 0 12px 9px; }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.stats > div, .pane { background: #192432; border: 1px solid #2e4052; border-radius: 9px; padding: 7px 10px; }
+.stats > div { display: grid; }
+.stats strong { font-size: 20px; color: #91e2ba; line-height: 1.15; }
+.range, .setting { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.setting { min-height: 27px; }
+output { color: #9ce5c0; font-weight: 700; }
+input[type=range] { width: 100%; margin: 5px 0 0; }
+input[type=checkbox], input[type=range] { accent-color: #82dbb0; }
+.master input { appearance: none; width: 36px; height: 20px; border-radius: 12px; margin: 0; background: #455369; cursor: pointer; }
+.master input::before { content: ''; display: block; width: 14px; height: 14px; border-radius: 50%; margin: 3px; background: #f0f5fa; }
+.master input:checked { background: #338460; }
+.master input:checked::before { transform: translateX(16px); }
+summary { cursor: pointer; font-weight: 650; }
+details[open] summary { margin-bottom: 7px; }
+label[for=blocked], label[for=trusted], label[for=model], label[for=factKey] { display: block; margin-top: 6px; }
+textarea, select, input[type=password], input[type=text] {
+  width: 100%; padding: 5px 7px; border: 1px solid #465970; border-radius: 5px;
+  background: #101721; color: inherit; font: inherit;
+}
+textarea { resize: vertical; }
+.columns select { width: auto; margin-block: 4px; }
+button { margin: 4px 3px 1px 0; padding: 4px 8px; border: 1px solid #486077; border-radius: 5px;
+  background: #28384a; color: inherit; cursor: pointer; font: inherit; }
+button:hover { background: #3a526a; }
+:focus-visible { outline: 2px solid #a5e8c6; outline-offset: 2px; }
+footer { padding: 0 13px 8px; color: #9ce5c0; }
+footer:empty { display: none; }
+footer.error { color: #ffc0a9; }
