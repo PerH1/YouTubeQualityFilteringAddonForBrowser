@@ -104,7 +104,7 @@ try {
   await wait(page, '#card-bbcdefghijk.yqf-priority');
   assert.ok(await page.locator('#card-bbcdefghijk .yqf-trusted').isVisible());
   assert.ok(await page.locator('#card-cbcdefghijk').isVisible());
-  await page.locator('#card-cbcdefghijk').getByText('Kvalitet · Inga regelträffar', {exact: true}).waitFor();
+  await page.locator('#card-cbcdefghijk').getByText('Kvalitet · 70 preliminärt', {exact: true}).waitFor();
   await page.evaluate(html => document.body.insertAdjacentHTML('beforeend', html),
     card('ytd-video-renderer', 'jbcdefghijk', 'Tester', 'You won’t believe the view', 'test'));
   await page.locator('#card-jbcdefghijk').getByText('Kvalitet · 53', {exact: true}).waitFor();

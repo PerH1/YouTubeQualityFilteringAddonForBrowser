@@ -144,7 +144,9 @@
     if (verifiedFalse) {
       signal(-score, 'Källgranskat felaktigt påstående');
     }
-    const assessed = verifiedFalse || factors.some(factor => factor.points !== 0);
+    const hasScoringSignals = verifiedFalse || factors.some(factor => factor.points !== 0);
+    const baseline = Boolean(title && !hasScoringSignals);
+    const assessed = baseline || hasScoringSignals;
     score = assessed ? Math.min(100, Math.max(0, score)) : null;
     const hidden = video.shorts && config.hideShorts ? 'Shorts är dolda'
       : verifiedFalse && config.blockFalse ? 'Källgranskat felaktigt påstående'
@@ -152,10 +154,10 @@
     const status = verifiedFalse ? 'Källgranskat felaktigt'
       : config.factCheck && video.verdict?.status === 'uncertain' ? 'Osäkra påståenden'
       : groups >= 2 ? 'Misstänkt innehåll'
-      : assessed ? 'Preliminär bedömning' : title ? 'Inga poänggrundande signaler' : 'Ej analyserad';
+      : baseline ? 'Inga poänggrundande signaler' : assessed ? 'Preliminär bedömning' : 'Ej analyserad';
     const confidence = verifiedFalse ? 'Manuellt källgranskad'
-      : !assessed ? (title ? '' : 'Saknar underlag') : trusted || groups >= 3 ? 'Måttlig säkerhet i bedömningen' : 'Låg säkerhet i bedömningen';
-    return {score, factors, hidden, trusted, status, confidence};
+      : !assessed ? 'Saknar underlag' : trusted || groups >= 3 ? 'Måttlig säkerhet i bedömningen' : 'Låg säkerhet i bedömningen';
+    return {score, factors, hidden, trusted, status, confidence, baseline};
   }
 
   function grade(score) {

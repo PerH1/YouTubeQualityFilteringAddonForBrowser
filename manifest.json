@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "YouTube Quality Filter",
   "description": "Lokalt kvalitetsfilter med kanalregler och faktakontroll.",
-  "version": "1.0.12",
+  "version": "1.0.13",
   "permissions": ["storage"],
   "optional_host_permissions": ["https://factchecktools.googleapis.com/*"],
   "background": {"service_worker": "background.js", "type": "module"},

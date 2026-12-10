@@ -15,7 +15,7 @@ Under **Videor per rad på startsidan** kan du välja 2–10 kort, **Automatiskt
 
 Svartlistan har företräde. Den jämför exakta kanalnamn efter normalisering, identifierade @handles och kanal-ID. För att ta bort en standardblockering, ta bort alla rader som identifierar den kanalen. Kopiera gärna kanalens URL från YouTube när du lägger till egna regler. Vitlistan använder kanal-ID eller kanalvägar, och en grön diamant visar matchningen. Tillgängliga vitlistade kort kan flyttas upp inom den del av startflödet där YouTube stöder visuell omordning.
 
-Poängen är en preliminär uppskattning på 0–100. 80–100 betyder hög trovärdighet, 60–79 normal kvalitet, 40–59 osäker kvalitet, 20–39 misstänkt låg kvalitet och 0–19 mycket låg kvalitet. Kort utan poänggrundande signal visas utan betyg. Dialogen visar signaler och säkerhetsnivå. Det lokala videofiltret kräver flera signaler och en poäng under vald nivå. Antal och tempo för likartade uppladdningar bedöms utifrån kort som tillägget har sett, inklusive kort som laddas när du rullar.
+Poängen är en preliminär uppskattning på 0–100. 80–100 betyder hög trovärdighet, 60–79 normal kvalitet, 40–59 osäker kvalitet, 20–39 misstänkt låg kvalitet och 0–19 mycket låg kvalitet. När en rubrik finns men ingen regel ger utslag visas 70 som ett preliminärt startvärde. Dialogen visar signaler och säkerhetsnivå. Det lokala videofiltret kräver flera signaler och en poäng under vald nivå. Antal och tempo för likartade uppladdningar bedöms utifrån kort som tillägget har sett, inklusive kort som laddas när du rullar.
 
 Svartlistan, Shorts-regeln och källgranskade felaktigheter gäller även vitlistade kanaler.
 

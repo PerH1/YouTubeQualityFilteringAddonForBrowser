@@ -204,7 +204,7 @@
       state.ui = ui;
     }
     const label = config.showScores
-      ? 'Kvalitet · ' + (result.score ?? (result.status === 'Inga poänggrundande signaler' ? 'Inga regelträffar' : 'Inget betyg'))
+      ? 'Kvalitet · ' + (result.score ?? 'Inget betyg') + (result.baseline ? ' preliminärt' : '')
       : 'Kvalitet';
     const indicator = result.hidden ? result.hidden : result.status === 'Misstänkt innehåll' ? 'Misstänkt' : '';
     const buttonLabel = indicator ? label + ' · ' + indicator : label;
@@ -409,10 +409,11 @@
     const heading = el('h2', video.title || 'Video');
     const owner = el('p', video.channel);
     current.append(button('Stäng', () => current.close()), heading, owner);
-    const level = config.showScores && result.score !== null ? result.score + '/100 · ' + grade(result.score) + ' · ' : '';
+    const level = config.showScores && result.score !== null
+      ? result.score + '/100 · ' + (result.baseline ? 'Preliminärt startvärde' : grade(result.score)) + ' · ' : '';
     current.append(el('p', level + (result.status || result.hidden) + (result.confidence ? ' · ' + result.confidence : '')));
-    if (result.status === 'Inga poänggrundande signaler') {
-      current.append(el('p', 'Tillägget kontrollerade tillgängliga uppgifter om videon. Ingen regel gav poäng.'));
+    if (result.baseline) {
+      current.append(el('p', 'Tillägget kontrollerade tillgängliga uppgifter om videon. Ingen regel ändrade startvärdet.'));
     }
     if (result.factors.length) {
       const list = el('ul');

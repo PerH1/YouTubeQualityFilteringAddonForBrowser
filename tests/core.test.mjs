@@ -80,13 +80,17 @@ test('Faktastatus kräver separat källgranskning och kan blockera en vitlistad 
   assert.equal(assess({...video, verdict: {status: 'uncertain'}}, settings({factCheck: true})).status, 'Osäkra påståenden');
 });
 
-test('Kort utan poänggrundande signaler står utan betyg och 53 syns vid gränsen 35', () => {
+test('Rubriker utan regelträff får ett preliminärt startvärde och 53 syns vid gränsen 35', () => {
   const config = settings({threshold: 35});
   const ordinary = {title: 'En vanlig videorubrik', description: 'Mer information på https://example.com'};
-  assert.equal(assess(ordinary, config).score, null);
+  assert.equal(assess(ordinary, config).score, 70);
+  assert.equal(assess(ordinary, config).baseline, true);
   assert.equal(assess(ordinary, config).hidden, '');
+  assert.equal(assess(ordinary, settings({threshold: 80})).hidden, '');
+  assert.equal(assess({}, config).score, null);
   const marked = assess({title: "You won't believe the view"}, config);
   assert.equal(marked.score, 53);
+  assert.equal(marked.baseline, false);
   assert.equal(marked.hidden, '');
 });
 
