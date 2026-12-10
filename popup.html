@@ -19,10 +19,10 @@
       <div><strong id="blockedCount">0</strong><span>Blockerade</span></div>
     </div>
     <section class="pane" aria-label="Filtrering">
-      <label class="range" for="threshold">Filtreringsnivå <output id="thresholdValue"></output></label>
+      <label class="range" for="threshold">Poänggräns för kvalitetsfilter <output id="thresholdValue"></output></label>
       <input id="threshold" type="range" min="0" max="80" step="5">
       <p class="hint">Högre nivå döljer fler videor när flera varningssignaler finns.</p>
-      <label class="setting">Filtrera AI-bedömda kanaler och skräpmönster<input id="aiSpam" type="checkbox"></label>
+      <label class="setting">Filtrera mönster av likartade uppladdningar<input id="aiSpam" type="checkbox"></label>
       <label class="setting">Clickbaitfilter<input id="clickbait" type="checkbox"></label>
       <label class="setting">Dölj Shorts<input id="hideShorts" type="checkbox"></label>
       <label class="setting">Visa kvalitetspoäng<input id="showScores" type="checkbox"></label>
@@ -52,15 +52,6 @@
       <textarea id="trusted" rows="5" spellcheck="false"></textarea>
       <p class="hint">En kanal per rad. Använd helst @handle, kanal-ID eller kanalens URL. Svartlistan stöder även exakta kanalnamn.</p>
       <button id="saveLists">Spara kanallistor</button>
-    </details>
-    <details class="pane">
-      <summary>Lokal AI med Ollama</summary>
-      <label class="setting">Analysera med Ollama<input id="ollama" type="checkbox"></label>
-      <label for="model">Installerad modell</label>
-      <select id="model"><option value="">Välj modell</option></select>
-      <button id="loadModels">Hämta modeller</button>
-      <p class="hint">Ansluter till localhost:11434. Lägg till detta ursprung i Ollama vid HTTP 403.</p>
-      <input id="origin" type="text" readonly aria-label="Tilläggets ursprung">
     </details>
     <details class="pane">
       <summary>Faktakontroll</summary>

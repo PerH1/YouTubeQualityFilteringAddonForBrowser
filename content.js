@@ -6,13 +6,15 @@
     'yt-lockup-view-model', 'ytd-reel-video-renderer', 'ytd-watch-metadata'
   ].join(',');
   const ownerLinks = 'a[href^="/@"],a[href^="/channel/"],a[href^="/user/"],a[href^="/c/"]';
+  const channelEntry = (...entries) => entries.find(entry => {
+    const token = channelToken(entry);
+    return token && !token.startsWith('name:');
+  });
   const dirty = new Set();
   const tracked = new Set();
   const visible = new Set();
   const view = new WeakMap();
   const meta = new Map();
-  const localAi = new Map();
-  const automatic = new Set();
   const sessions = new Map();
   const stats = new Map();
   const counted = new Map();
@@ -20,16 +22,11 @@
   let activeMetadata = 0;
   let metadataTimer;
   let metadataBackoff = 0;
-  let activeAuto = false;
-  let nextAuto = 0;
-  let budget = 0;
   let config = settings();
   let lists = compile(config);
   const defaultIdentityRules = new Set([...lists.blocked, ...lists.trusted]);
   let customIdRules = false;
   let verdicts = {};
-  let channelRatings = {};
-  let hasRatingsWithoutHandle = false;
   let revealUntil = 0;
   let revealTimer;
   let batchTimer;
@@ -39,8 +36,17 @@
   let dialog;
   let shortsNotice;
 
+  class ReloadRequired extends Error {}
+
   async function send(message) {
-    const reply = await chrome.runtime.sendMessage(message);
+    let reply;
+    try {
+      if (!chrome.runtime?.id) throw new ReloadRequired();
+      reply = await chrome.runtime.sendMessage(message);
+    } catch (error) {
+      if (!chrome.runtime?.id || /Extension context invalidated/i.test(error.message)) throw new ReloadRequired();
+      throw error;
+    }
     if (!reply?.ok) throw new Error(reply?.error || 'Tillägget svarade inte.');
     return reply.data;
   }
@@ -107,16 +113,15 @@
       .find(anchor => anchor.matches(ownerLinks));
     const ownerText = card.querySelector('ytd-channel-name #text,#channel-name #text,.yt-content-metadata-view-model__metadata-row:first-child .yt-core-attributed-string')?.textContent?.trim();
     const supplemental = meta.get(video.id)?.value;
-    const ai = localAi.get(video.id);
     return {
       ...video, activeReel, watch, title: supplemental?.title || titleNode?.textContent?.trim() || link?.getAttribute('title') || '',
       channel: supplemental?.channel || owner?.textContent?.trim() || ownerText || '',
-      channelUrl: owner && channelToken(owner.href) ? owner.href : supplemental?.channelUrl,
+      channelUrl: channelEntry(owner?.href, supplemental?.channelUrl),
       channelId: supplemental?.channelId,
       identities: [supplemental?.channelUrl],
       description: supplemental?.description || card.querySelector('#description-text,.metadata-snippet-text')?.textContent?.trim() || '',
       age: recentHours(card.querySelector('#metadata-line,.yt-content-metadata-view-model__metadata-row:last-child')?.textContent),
-      ai: config.ollama && ai?.model === config.model ? ai.result : null, verdict: verdicts[video.id]
+      verdict: verdicts[video.id]
     };
   }
 
@@ -172,7 +177,7 @@
       const cluster = sessions.get(state.key);
       video.repeats = (cluster?.size || 0) - 1;
       video.burst = cluster && [...cluster.values()].filter(age => age <= 24).length;
-      result = assess(video, config, lists, channelRatings);
+      result = assess(video, config, lists);
     }
     const hidden = Boolean(result?.hidden && (result.hard || Date.now() >= revealUntil));
     if (video) record(video, result, hidden && !video.watch);
@@ -198,15 +203,16 @@
       target.append(ui);
       state.ui = ui;
     }
-    const label = config.showScores && result.score !== null ? 'Kvalitet · ' + result.score : 'Kvalitet';
+    const label = config.showScores
+      ? 'Kvalitet · ' + (result.score ?? (result.status === 'Inga poänggrundande signaler' ? 'Inga regelträffar' : 'Inget betyg'))
+      : 'Kvalitet';
     const indicator = result.hidden ? result.hidden : result.status === 'Misstänkt innehåll' ? 'Misstänkt' : '';
     const buttonLabel = indicator ? label + ' · ' + indicator : label;
     if (state.ui.lastChild.textContent !== buttonLabel) state.ui.lastChild.textContent = buttonLabel;
     state.ui.firstChild.hidden = !result.trusted;
     if ((visible.has(card) || video.activeReel) && !result.hidden && !meta.has(video.id) &&
-        (!video.channelUrl || ((customIdRules || (config.aiSpam && hasRatingsWithoutHandle)) &&
+        (!video.channelUrl || (customIdRules &&
           !channelToken(video.channelUrl)?.startsWith('id:')))) queueMetadata(video.id);
-    if ((visible.has(card) || video.activeReel) && !result.hidden) autoAnalyze(card, video);
   }
 
   function syncShortsNotice() {
@@ -235,7 +241,7 @@
 
   function record(video, result, hidden) {
     const id = video.id;
-    const flags = (result.score !== null ? 1 : 0) | (hidden ? 2 : 0);
+    const flags = (result.score !== null || video.title ? 1 : 0) | (hidden ? 2 : 0);
     const previous = counted.get(id);
     const event = hidden ? {
       title: video.title, channel: video.channel, channelUrl: video.channelUrl,
@@ -295,8 +301,9 @@
   }
 
   async function metadata(id, refresh = false) {
-    if (meta.has(id) && (!refresh || meta.get(id).value)) return meta.get(id).promise;
-    if (meta.get(id)?.pending) return meta.get(id).promise;
+    const existing = meta.get(id);
+    if (existing && (!refresh || existing.pending || channelEntry(existing.value?.channelUrl, existing.value?.channelId))) return existing.promise;
+    if (Date.now() < metadataBackoff) return existing?.value;
     if (meta.size >= 300) {
       const old = [...meta].find(([, entry]) => !entry.pending);
       if (old) meta.delete(old[0]);
@@ -305,19 +312,22 @@
     meta.set(id, entry);
     entry.promise = (async () => {
       try {
-        const response = await fetch('/watch?v=' + id, {signal: AbortSignal.timeout(7000)});
-        if ([429, 503].includes(response.status)) metadataBackoff = Date.now() + 60000;
-        if (response.ok) entry.value = playerDetails(await response.text(), id);
-        if (!entry.value && Date.now() >= metadataBackoff) {
+        try {
+          const response = await fetch('/watch?v=' + id, {signal: AbortSignal.timeout(7000)});
+          if ([429, 503].includes(response.status)) metadataBackoff = Date.now() + 60000;
+          if (response.ok) entry.value = playerDetails(await response.text(), id);
+        } catch { /* The public metadata endpoint may still respond. */ }
+        if (!channelEntry(entry.value?.channelUrl, entry.value?.channelId) && Date.now() >= metadataBackoff) {
           const url = '/oembed?url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id);
           const fallback = await fetch(url, {signal: AbortSignal.timeout(4500)});
           if (fallback.ok) {
             const data = await fallback.json();
-            entry.value = {title: data.title, channel: data.author_name, channelUrl: data.author_url};
+            entry.value = {...entry.value, title: entry.value?.title || data.title,
+              channel: entry.value?.channel || data.author_name, channelUrl: channelEntry(data.author_url)};
           }
         }
       } catch {
-        entry.value = null;
+        // Keep any metadata already returned by the video page.
       } finally {
         entry.pending = false;
         for (const card of tracked) if (view.get(card)?.video?.id === id) enqueue(card);
@@ -356,47 +366,27 @@
       .map(node => node.textContent.trim()).join(' ').slice(0, 5000);
   }
 
-  async function analyzeVideo(video, manual) {
-    const model = config.model;
-    const supplemental = await metadata(video.id, manual);
-    const analysis = await send({
-      type: 'analyze', id: video.id, manual,
-      title: supplemental?.title || video.title,
-      description: supplemental?.description || video.description,
-      transcript: transcript(video.id),
-      channel: [supplemental?.channelId, supplemental?.channelUrl, video.channelId, video.channelUrl, ...video.identities]
-    });
-    if (localAi.size >= 250) localAi.delete(localAi.keys().next().value);
-    localAi.set(video.id, {model, result: analysis.result});
-    for (const card of tracked) if (view.get(card)?.video?.id === video.id) enqueue(card);
-    return analysis;
+  function showReloadDialog() {
+    dialog?.remove();
+    const recovery = el('dialog', '', 'yqf-dialog');
+    dialog = recovery;
+    recovery.dataset.yqfUi = '';
+    recovery.addEventListener('close', () => recovery.remove());
+    recovery.append(
+      el('h2', 'Uppdatera YouTube-fliken'),
+      el('p', 'Tillägget har laddats om. Uppdatera fliken och försök sedan igen.'),
+      button('Uppdatera fliken', () => location.reload()),
+      button('Stäng', () => recovery.close())
+    );
+    document.body.append(recovery);
+    recovery.showModal();
   }
 
-  function autoAnalyze(card, video) {
-    if (!config.ollama || !config.model || !video.title || activeAuto || budget >= 4 || Date.now() < nextAuto ||
-        localAi.get(video.id)?.model === config.model || automatic.has(video.id)) return;
-    activeAuto = true;
-    const page = generation;
-    setTimeout(async () => {
-      try {
-        if (page !== generation || !config.enabled || !config.ollama || !card.isConnected ||
-            view.get(card)?.video?.id !== video.id || (!visible.has(card) && !video.activeReel)) return;
-        automatic.add(video.id);
-        budget++;
-        await analyzeVideo(video, false);
-      } catch {
-        // The local rules continue when Ollama is busy or unavailable.
-      } finally {
-        activeAuto = false;
-        nextAuto = Date.now() + 12000;
-        setTimeout(() => {
-          if (config.enabled && config.ollama && budget < 4) for (const target of visible) enqueue(target);
-        }, 12000);
-      }
-    }, 750);
-  }
-
-  function detailsFor(card) {
+  function detailsFor(card, errorMessage = '') {
+    if (!chrome.runtime?.id) {
+      showReloadDialog();
+      return;
+    }
     const {video, result} = view.get(card) || {};
     if (!video || !result) return;
     dialog?.remove();
@@ -404,77 +394,81 @@
     const current = dialog;
     current.dataset.yqfUi = '';
     current.addEventListener('close', () => current.remove());
-    const feedback = el('p', '', 'yqf-feedback');
+    const feedback = el('p', errorMessage, 'yqf-feedback');
     feedback.setAttribute('role', 'status');
     async function run(action, success) {
       feedback.textContent = 'Arbetar…';
       try {
         const message = await action();
         feedback.textContent = typeof message === 'string' ? message : success;
-      } catch (error) { feedback.textContent = error.message; }
+      } catch (error) {
+        if (error instanceof ReloadRequired && current.open && dialog === current) showReloadDialog();
+        else feedback.textContent = error.message;
+      }
     }
-    current.append(button('Stäng', () => current.close()), el('h2', video.title || 'Video'), el('p', video.channel));
+    const heading = el('h2', video.title || 'Video');
+    const owner = el('p', video.channel);
+    current.append(button('Stäng', () => current.close()), heading, owner);
     const level = config.showScores && result.score !== null ? result.score + '/100 · ' + grade(result.score) + ' · ' : '';
     current.append(el('p', level + (result.status || result.hidden) + (result.confidence ? ' · ' + result.confidence : '')));
+    if (result.status === 'Inga poänggrundande signaler') {
+      current.append(el('p', 'Tillägget kontrollerade tillgängliga uppgifter om videon. Ingen regel gav poäng.'));
+    }
     if (result.factors.length) {
       const list = el('ul');
       for (const factor of result.factors) list.append(el('li', (factor.points ? (factor.points > 0 ? '+' : '') + factor.points + ' ' : '') + factor.label));
       current.append(list);
     }
-    if (result.rating) {
-      const sample = el('a', 'Öppna videon som låg till grund för kanalens betyg');
-      sample.href = '/watch?v=' + result.rating.videoId;
-      sample.target = '_blank';
-      sample.rel = 'noopener noreferrer';
-      current.append(sample);
+    const channelActions = el('div');
+    current.append(channelActions);
+    function showChannelActions(supplemental = {}, lookedUp = false) {
+      const channel = supplemental.channel || video.channel;
+      const entry = channelEntry(video.channelUrl, supplemental.channelUrl, video.channelId, supplemental.channelId);
+      heading.textContent = supplemental.title || video.title || 'Video';
+      owner.textContent = channel || '';
+      channelActions.replaceChildren();
+      if (entry || channel) channelActions.append(button('Blockera kanalen', () =>
+        run(() => send({type: 'channel', list: 'blocked', entry: entry || channel}), 'Kanalen är blockerad.')));
+      if (entry) {
+        channelActions.append(button('Lägg till på vitlistan', async () => {
+          current.close();
+          const page = generation;
+          try {
+            await send({type: 'channel', list: 'trusted', entry});
+          } catch (error) {
+            if (dialog === current && generation === page && card.isConnected && view.get(card)?.video?.id === video.id) {
+              if (error instanceof ReloadRequired) showReloadDialog();
+              else detailsFor(card, error.message);
+            }
+          }
+        }));
+      } else if (lookedUp) {
+        channelActions.append(el('p', 'Kanalens ID eller @handle kunde inte hämtas.'), button('Försök hämta kanalen igen', resolveChannel));
+      }
     }
-    const idEntry = video.channelUrl || video.channelId;
-    if (idEntry || video.channel) current.append(button('Blockera kanalen', () =>
-      run(() => send({type: 'channel', list: 'blocked', entry: idEntry || video.channel}), 'Kanalen är blockerad.')));
-    if (idEntry) current.append(button('Lägg till på vitlistan', () =>
-      run(() => send({type: 'channel', list: 'trusted', entry: idEntry}), 'Kanalen har lagts till på vitlistan. Svartlistan har företräde.')));
-    const aiPanel = el('section');
-    const claimOptions = el('datalist');
-    claimOptions.id = 'yqf-claim-options';
-    const candidates = claimCandidates(video.title, video.description, transcript(video.id));
-    function showClaims(ai) {
-      claimOptions.replaceChildren();
-      for (const quote of new Set([...(ai?.claims || []).map(claim => claim.quote), ...candidates])) {
+    async function resolveChannel() {
+      const loading = el('p', 'Hämtar kanaluppgifter…');
+      loading.setAttribute('role', 'status');
+      channelActions.replaceChildren(loading);
+      const supplemental = await metadata(video.id, true);
+      if (current.open && current.isConnected) showChannelActions(supplemental || {}, true);
+    }
+    showChannelActions();
+    if (config.factCheck) {
+      const candidates = claimCandidates(video.title, video.description, transcript(video.id));
+      const claimOptions = el('datalist');
+      claimOptions.id = 'yqf-claim-options';
+      for (const quote of candidates) {
         const option = el('option');
         option.value = quote;
         claimOptions.append(option);
       }
-    }
-    function showAi(ai) {
-      aiPanel.replaceChildren(el('h3', 'Lokal AI-bedömning'));
-      showClaims(ai);
-      if (!ai) { aiPanel.append(el('p', 'Ej analyserad med Ollama.')); return; }
-      aiPanel.append(el('p', ai.reason || 'Modellen gav ingen motivering.'),
-        el('p', ai.transcriptUsed ? 'Underlag med tillgänglig transkription.' : 'Underlag från rubrik och tillgänglig beskrivning.'));
-      if (ai.aiDisclosure) aiPanel.append(el('p', 'AI-produktion anges i videons text: ”' + ai.aiDisclosure + '”'));
-      for (const claim of ai.claims) {
-        aiPanel.append(el('p', '”' + claim.quote + '”' + (ai.risk > 35 && claim.concern ? ' · Osäkert: ' + claim.concern : '')));
-      }
-    }
-    if (config.ollama) {
-      current.append(aiPanel, button('Analysera med Ollama', () =>
-        run(async () => {
-          const analysis = await analyzeVideo(video, true);
-          showAi(analysis.result);
-          if (analysis.source === 'cache') return 'Visar en sparad AI-bedömning.';
-          const seconds = (analysis.elapsedMs / 1000).toLocaleString('sv-SE', {minimumFractionDigits: 1, maximumFractionDigits: 1});
-          return 'AI-bedömningen är klar efter ' + seconds + ' sekunder.';
-        })));
-      showAi(video.ai);
-    }
-    if (config.factCheck) {
-      showClaims(video.ai);
       const fact = el('section');
       fact.append(el('h3', 'Faktakontroll'), el('p', 'Granska att videon faktiskt gör påståendet och att källan gäller samma sak och sammanhang.'));
       const claim = el('input');
       claim.placeholder = 'Konkret påstående';
       claim.setAttribute('aria-label', claim.placeholder);
-      claim.value = video.verdict?.claim || video.ai?.claims?.[0]?.quote || candidates[0] || '';
+      claim.value = video.verdict?.claim || candidates[0] || '';
       claim.setAttribute('list', claimOptions.id);
       const source = el('input');
       source.type = 'url';
@@ -516,6 +510,7 @@
     current.append(feedback);
     document.body.append(current);
     current.showModal();
+    if (!channelEntry(video.channelUrl, video.channelId)) resolveChannel();
   }
 
   const intersection = new IntersectionObserver(entries => {
@@ -545,8 +540,6 @@
     if (route === location.href) return;
     route = location.href;
     generation++;
-    budget = 0;
-    automatic.clear();
     metadataQueue.clear();
     dialog?.close();
     rescan();
@@ -564,33 +557,17 @@
     customIdRules = [...lists.trusted, ...lists.blocked].some(token => token.startsWith('id:') && !defaultIdentityRules.has(token));
   }
 
-  function setChannelRatings(value) {
-    channelRatings = value || {};
-    const withHandle = new Set(Object.entries(channelRatings)
-      .filter(([id]) => id.startsWith('handle:')).map(([, rating]) => rating.videoId));
-    hasRatingsWithoutHandle = Object.entries(channelRatings)
-      .some(([id, rating]) => id.startsWith('id:') && !withHandle.has(rating.videoId));
-  }
-
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
-    if (changes.settings) {
-      const next = settings(changes.settings.newValue);
-      if (next.model !== config.model || next.ollama !== config.ollama) {
-        automatic.clear(); budget = 0; nextAuto = 0;
-      }
-      setConfig(next);
-    }
+    if (changes.settings) setConfig(changes.settings.newValue);
     if (changes.verdicts) verdicts = changes.verdicts.newValue || {};
-    if (changes.channelRatings) setChannelRatings(changes.channelRatings.newValue);
     if (changes.revealUntil) setReveal(changes.revealUntil.newValue);
-    if (changes.settings || changes.verdicts || changes.channelRatings || changes.revealUntil) rescan();
+    if (changes.settings || changes.verdicts || changes.revealUntil) rescan();
   });
 
-  chrome.storage.local.get(['settings', 'verdicts', 'channelRatings', 'revealUntil']).then(data => {
+  chrome.storage.local.get(['settings', 'verdicts', 'revealUntil']).then(data => {
     setConfig(data.settings);
     verdicts = data.verdicts || {};
-    setChannelRatings(data.channelRatings);
     setReveal(data.revealUntil);
     observer.observe(document.body, {
       subtree: true, childList: true, characterData: true, attributes: true,

@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "YouTube Quality Filter",
-  "description": "Lokalt kvalitetsfilter med kanalregler, valbar Ollama-analys och faktakontroll.",
-  "version": "1.0.5",
+  "description": "Lokalt kvalitetsfilter med kanalregler och faktakontroll.",
+  "version": "1.0.12",
   "permissions": ["storage"],
-  "optional_host_permissions": ["http://127.0.0.1/*", "https://factchecktools.googleapis.com/*"],
+  "optional_host_permissions": ["https://factchecktools.googleapis.com/*"],
   "background": {"service_worker": "background.js", "type": "module"},
   "action": {"default_popup": "popup.html", "default_title": "YouTube Quality Filter"},
   "content_scripts": [{

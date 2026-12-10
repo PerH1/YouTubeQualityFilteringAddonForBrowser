@@ -19,7 +19,7 @@
   ];
   const defaults = {
     enabled: true, threshold: 40, aiSpam: true, clickbait: true, hideShorts: false, showScores: true,
-    prioritize: true, homeColumns: 'auto', blocked, trusted, ollama: false, model: '', factCheck: false, blockFalse: true
+    prioritize: true, homeColumns: 'auto', blocked, trusted, factCheck: false, blockFalse: true
   };
   const clean = (value, limit = 200) =>
     typeof value === 'string' ? value.trim().slice(0, limit) : '';
@@ -69,7 +69,6 @@
     } else if (value.compactHome === false) {
       result.homeColumns = 'youtube';
     }
-    result.model = clean(value.model, 128);
     result.blocked = channelList(Array.isArray(value.blocked) ? value.blocked : blocked);
     result.trusted = channelList(Array.isArray(value.trusted) ? value.trusted : trusted, true);
     return result;
@@ -96,14 +95,7 @@
     return [...new Set(entries.map(channelToken).filter(token => token?.startsWith('id:') || token?.startsWith('handle:')))];
   }
 
-  function channelRating(ai, videoId) {
-    if (!ID.test(videoId)) return null;
-    if (ai.risk < 70 && !ai.aiDisclosure) return null;
-    const reason = ai.aiDisclosure ? 'Videon anges vara AI-genererad: ”' + ai.aiDisclosure + '”' : ai.reason;
-    return reason ? {score: Math.min(39, 100 - ai.risk), reason, videoId} : null;
-  }
-
-  function assess(video, config, lists = compile(config), channelRatings = {}) {
+  function assess(video, config, lists = compile(config)) {
     const identity = [...(video.identities || []), video.channelUrl, video.channelId].map(channelToken).filter(Boolean);
     const name = channelToken(video.channel);
     const blocked = identity.some(token => lists.blocked.has(token)) || Boolean(name && lists.blocked.has(name));
@@ -141,7 +133,6 @@
         risk += 12;
         if (!(video.repeats >= 2)) groups++;
       }
-      if (video.ai?.risk > 35 && video.ai.reason) negative(Math.min(25, Math.round(video.ai.risk / 4)), 'Ollama: ' + video.ai.reason);
     }
     if (video.description) {
       if (/https?:\/\/[^\s]+/iu.test(video.description)) factors.push({points: 0, label: 'Beskrivningen innehåller länkar som kan granskas'});
@@ -150,27 +141,21 @@
       }
     }
     const verifiedFalse = config.factCheck && video.verdict?.status === 'false';
-    const rating = config.aiSpam && !trusted && identity.map(token => channelRatings[token]).filter(Boolean)
-      .reduce((lowest, entry) => !lowest || entry.score < lowest.score ? entry : lowest, null);
-    if (rating) signal(rating.score - score, 'Ollama-bedömning av kanalen: ' + rating.reason);
     if (verifiedFalse) {
       signal(-score, 'Källgranskat felaktigt påstående');
     }
-    const assessed = Boolean(title || trusted || verifiedFalse || rating);
+    const assessed = verifiedFalse || factors.some(factor => factor.points !== 0);
     score = assessed ? Math.min(100, Math.max(0, score)) : null;
     const hidden = video.shorts && config.hideShorts ? 'Shorts är dolda'
       : verifiedFalse && config.blockFalse ? 'Källgranskat felaktigt påstående'
-      : rating ? 'Kanal filtrerad efter AI-bedömning'
-      : !trusted && groups >= 2 && risk >= 25 && score < config.threshold ? 'Flera signaler om låg kvalitet' : '';
+      : !trusted && score !== null && groups >= 2 && risk >= 25 && score < config.threshold ? 'Flera signaler om låg kvalitet' : '';
     const status = verifiedFalse ? 'Källgranskat felaktigt'
-      : rating ? 'AI-bedömd kanal'
       : config.factCheck && video.verdict?.status === 'uncertain' ? 'Osäkra påståenden'
-      : groups >= 2 || (video.ai?.risk > 35 && video.ai.claims?.some(claim => claim.concern)) ? 'Misstänkt innehåll'
-      : assessed ? 'Preliminär bedömning' : 'Ej analyserad';
+      : groups >= 2 ? 'Misstänkt innehåll'
+      : assessed ? 'Preliminär bedömning' : title ? 'Inga poänggrundande signaler' : 'Ej analyserad';
     const confidence = verifiedFalse ? 'Manuellt källgranskad'
-      : rating ? 'Preliminär bedömning utifrån en video'
-      : !assessed ? 'Saknar underlag' : trusted || groups >= 3 || video.ai ? 'Måttlig säkerhet i bedömningen' : 'Låg säkerhet i bedömningen';
-    return {score, factors, hidden, trusted, status, confidence, rating};
+      : !assessed ? (title ? '' : 'Saknar underlag') : trusted || groups >= 3 ? 'Måttlig säkerhet i bedömningen' : 'Låg säkerhet i bedömningen';
+    return {score, factors, hidden, trusted, status, confidence};
   }
 
   function grade(score) {
@@ -208,5 +193,5 @@
     return ['! Title: YouTube Quality Filter – dolda videor', '! För AdGuards webbläsartillägg', ...rules].join('\n') + '\n';
   }
 
-  globalThis.YQF = {ID, CHANNEL_ID, defaults, clean, channelToken, channelList, channelIdentities, channelRating, settings, compile, videoFromUrl, assess, grade, repeatKey, recentHours, claimCandidates, adGuardVideoFilter};
+  globalThis.YQF = {ID, CHANNEL_ID, defaults, clean, channelToken, channelList, channelIdentities, settings, compile, videoFromUrl, assess, grade, repeatKey, recentHours, claimCandidates, adGuardVideoFilter};
 })();

@@ -2,12 +2,10 @@
   const {settings, channelList, channelToken, adGuardVideoFilter} = YQF;
   const $ = id => document.getElementById(id);
   const local = chrome.storage.local;
-  const toggles = ['enabled','aiSpam','clickbait','hideShorts','showScores','prioritize','ollama','factCheck','blockFalse'];
-  const OLLAMA = 'http://127.0.0.1/*';
+  const toggles = ['enabled','aiSpam','clickbait','hideShorts','showScores','prioritize','factCheck','blockFalse'];
   const FACT = 'https://factchecktools.googleapis.com/*';
   let config = settings();
   let until = 0;
-  let foundModels = [];
   let revealTimer;
 
   async function send(message) {
@@ -33,14 +31,6 @@
     $('thresholdValue').textContent = config.threshold + ' / 100';
     $('homeColumns').value = String(config.homeColumns);
     if (refreshLists) for (const id of ['blocked','trusted']) $(id).value = config[id].join('\n');
-    renderModels();
-  }
-
-  function renderModels() {
-    const names = new Set([config.model, ...foundModels].filter(Boolean));
-    const select = $('model');
-    select.replaceChildren(new Option('Välj modell', ''), ...[...names].map(name => new Option(name, name)));
-    select.value = config.model;
   }
 
   function drawCounts(counts = {}) {
@@ -56,24 +46,9 @@
   }
 
   const save = (patch, replace = false) => send({type: 'settings', patch, replace});
-  async function loadModels() {
-    foundModels = await send({type: 'models'});
-    renderModels();
-    return foundModels.length ? 'Hittade ' + foundModels.length + ' lokala modeller.' : 'Ollama svarar. Installera en lokal modell.';
-  }
-
   for (const id of toggles) $(id).addEventListener('change', () => {
     const checked = $(id).checked;
-    // The permission request must start inside the click/change gesture.
-    const permission = id === 'ollama' && checked ? chrome.permissions.request({origins: [OLLAMA]}) : Promise.resolve(true);
-    run(async () => {
-      if (!(await permission)) {
-        $(id).checked = false;
-        throw new Error('Åtkomst till localhost godkändes inte.');
-      }
-      await save({[id]: checked});
-      if (id === 'ollama' && checked) return loadModels();
-    }, 'Sparat.');
+    run(() => save({[id]: checked}), 'Sparat.');
   });
 
   $('threshold').addEventListener('input', () => { $('thresholdValue').textContent = $('threshold').value + ' / 100'; });
@@ -82,14 +57,6 @@
     const value = $('homeColumns').value;
     const homeColumns = value === 'auto' || value === 'youtube' ? value : Number(value);
     run(() => save({homeColumns}), 'Sparat.');
-  });
-  $('model').addEventListener('change', () => run(() => save({model: $('model').value}).then(() => ''), 'Modellen är sparad.'));
-  $('loadModels').addEventListener('click', () => {
-    const permission = chrome.permissions.request({origins: [OLLAMA]});
-    run(async () => {
-      if (!(await permission)) throw new Error('Åtkomst till localhost godkändes inte.');
-      return loadModels();
-    });
   });
   $('reveal').addEventListener('click', () => run(async () => {
     await local.set({revealUntil: Date.now() < until ? 0 : Date.now() + 600000});
@@ -164,7 +131,6 @@
       if (data?.version !== 1 || typeof data.settings !== 'object' || !Array.isArray(data.settings?.blocked) ||
           !Array.isArray(data.settings?.trusted)) throw new Error('Filen har inte tilläggets inställningsformat.');
       const next = settings(data.settings);
-      if (next.ollama && !(await chrome.permissions.contains({origins: [OLLAMA]}))) next.ollama = false;
       apply(await save(next, true), true);
     }, 'Inställningarna har importerats.');
   });
@@ -186,7 +152,6 @@
     if (changes.revealUntil) { until = changes.revealUntil.newValue || 0; drawReveal(); }
   });
 
-  $('origin').value = chrome.runtime.getURL('').replace(/\/$/, '');
   run(async () => {
     const data = await local.get(['settings','counts','revealUntil','factKey']);
     apply(data.settings, true);

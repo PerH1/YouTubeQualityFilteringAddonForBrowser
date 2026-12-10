@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import '../core.js';
-import {analyze, evidenceUrl, models, searchClaims} from '../analysis.js';
+import {evidenceUrl, searchClaims} from '../analysis.js';
 
 const {settings, assess, grade, videoFromUrl, repeatKey} = globalThis.YQF;
 
@@ -18,6 +18,7 @@ test('Manifest V3, refererade filer och minsta grundbehörighet', async () => {
   const manifest = JSON.parse(await readFile('manifest.json', 'utf8'));
   assert.equal(manifest.manifest_version, 3);
   assert.deepEqual(manifest.permissions, ['storage']);
+  assert.deepEqual(manifest.optional_host_permissions, ['https://factchecktools.googleapis.com/*']);
   assert.deepEqual(manifest.content_scripts[0].matches, ['https://www.youtube.com/*']);
   for (const file of [manifest.background.service_worker, manifest.action.default_popup,
     ...manifest.content_scripts[0].js, ...manifest.content_scripts[0].css]) await readFile(file);
@@ -58,7 +59,6 @@ test('Flera signaler, reglage, osäkerhet och poänggränser', () => {
   assert.ok(assess(video, settings()).hidden);
   assert.equal(assess(video, settings({threshold: 0})).hidden, '');
   assert.equal(assess(video, settings({clickbait: false, aiSpam: false})).hidden, '');
-  assert.equal(assess({title: 'Simulering', ai: {risk: 100, reason: 'Misstänkt'}}, settings()).hidden, '');
   assert.equal(assess({}, settings()).status, 'Ej analyserad');
   assert.equal(assess({...video, shorts: true}, settings({hideShorts: true})).hidden, 'Shorts är dolda');
   assert.equal(grade(80), 'Hög trovärdighet');
@@ -80,46 +80,14 @@ test('Faktastatus kräver separat källgranskning och kan blockera en vitlistad 
   assert.equal(assess({...video, verdict: {status: 'uncertain'}}, settings({factCheck: true})).status, 'Osäkra påståenden');
 });
 
-test('En AI-bedömning kan filtrera andra videor med samma verifierbara kanalidentitet', () => {
-  const {channelRating, channelIdentities, compile} = globalThis.YQF;
-  assert.equal(channelRating({risk: 69, reason: 'Osäkert'}, 'abcdefghijk'), null);
-  assert.equal(channelRating({risk: 10, aiDisclosure: 'Video skapad med AI'}, 'abcdefghijk').score, 39);
-  const rating = channelRating({risk: 80, reason: 'Vilseledande material'}, 'abcdefghijk');
-  const channelId = 'UC1234567890123456789012';
-  const tokens = channelIdentities([channelId, 'https://www.youtube.com/@kanalen', 'Kanalnamn']);
-  const stored = Object.fromEntries(tokens.map(token => [token, rating]));
-  const config = settings();
-  const rate = (video, options = config) => assess(video, options, compile(options), stored);
-  for (const video of [{channelUrl: '/@Kanalen'}, {channelId}]) {
-    const result = rate({...video, id: 'bbcdefghijk', title: 'En annan video'});
-    assert.equal(result.score, 20);
-    assert.ok(result.hidden);
-    assert.equal(result.rating.videoId, 'abcdefghijk');
-  }
-  assert.equal(rate({channel: 'Kanalen'}).hidden, '');
-  assert.equal(rate({channelUrl: '/@kanalen'}, settings({trusted: ['@kanalen']})).hidden, '');
-  assert.equal(rate({channelUrl: '/@kanalen'}, settings({aiSpam: false})).hidden, '');
-});
-
-test('Ollama accepterar installerade lokala modeller och avvisar påhittade citat', async () => {
-  const calls = [];
-  const stub = async (url, options) => {
-    calls.push({url, options});
-    if (url.endsWith('/api/tags')) return Response.json({models: [{name: 'lokal'}, {name: 'foo-cloud'}]});
-    return new Response(JSON.stringify({done: true, message: {content: JSON.stringify({risk: 300, reason: 'Clickbait', aiDisclosure: 'Video skapad med AI', claims: [
-        {quote: 'Solen är en stjärna', concern: ''}, {quote: 'Påhittat citat', concern: 'påhitt'}
-      ]})}}) + '\n');
-  };
-  assert.deepEqual(await models(stub), ['lokal']);
-  const result = await analyze('lokal', {title: 'Astronomi', description: '', transcript: 'Solen är en stjärna.'}, stub);
-  assert.equal(result.risk, 100);
-  assert.equal(result.aiDisclosure, '');
-  const disclosed = await analyze('lokal', {title: 'Video skapad med AI', description: '', transcript: ''}, stub);
-  assert.equal(disclosed.aiDisclosure, 'Video skapad med AI');
-  assert.ok(result.transcriptUsed);
-  assert.deepEqual(result.claims.map(claim => claim.quote), ['Solen är en stjärna']);
-  assert.ok(calls.every(call => call.url.startsWith('http://127.0.0.1:11434/') && call.options.redirect === 'error'));
-  await assert.rejects(() => analyze('foo-cloud', {}, stub), /installerad lokal/);
+test('Kort utan poänggrundande signaler står utan betyg och 53 syns vid gränsen 35', () => {
+  const config = settings({threshold: 35});
+  const ordinary = {title: 'En vanlig videorubrik', description: 'Mer information på https://example.com'};
+  assert.equal(assess(ordinary, config).score, null);
+  assert.equal(assess(ordinary, config).hidden, '');
+  const marked = assess({title: "You won't believe the view"}, config);
+  assert.equal(marked.score, 53);
+  assert.equal(marked.hidden, '');
 });
 
 test('Faktsökningen skickar bara påståendet och returnerar källor utan domslut', async () => {

@@ -1,12 +1,9 @@
 import './core.js';
-import {OLLAMA_PERMISSION, FACT_PERMISSION, models, analyze, evidenceUrl, searchClaims} from './analysis.js';
-const {ID, CHANNEL_ID, settings, channelToken, channelIdentities, channelRating, clean} = globalThis.YQF;
+import {FACT_PERMISSION, evidenceUrl, searchClaims} from './analysis.js';
+const {ID, CHANNEL_ID, settings, channelToken, channelIdentities, clean} = globalThis.YQF;
 const local = chrome.storage.local;
 const has = origin => chrome.permissions.contains({origins: [origin]});
 let writes = Promise.resolve();
-let active;
-let coolUntil = 0;
-const DAY = 86400000;
 
 function update(key, mutate) {
   const write = writes.then(async () => {
@@ -19,58 +16,10 @@ function update(key, mutate) {
   return write;
 }
 
-function cacheEntry(cache, key, value, limit) {
-  const next = {...cache, [key]: value};
-  const keys = Object.keys(next).sort((a, b) => next[b].at - next[a].at);
-  for (const old of keys.slice(limit)) delete next[old];
-  return next;
-}
-
-async function doAnalysis(message, config) {
-  if (!config.enabled || !config.ollama || !config.model || !(await has(OLLAMA_PERMISSION))) {
-    throw new Error('Aktivera Ollama och välj en modell i kontrollpanelen.');
-  }
-  const input = {
-    title: clean(message.title, 500), description: clean(message.description, 2000),
-    transcript: clean(message.transcript, 5000)
-  };
-  if (!input.title) throw new Error('Videons rubrik saknas.');
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(input)));
-  const fingerprint = Array.from(new Uint8Array(hash), x => x.toString(16).padStart(2, '0')).join('');
-  const key = 'v2:' + message.id + ':' + config.model + ':' + fingerprint;
-  const cached = (await local.get('aiCache')).aiCache?.[key];
-  if (cached && Date.now() - cached.at < 14 * DAY) return {result: cached.result, source: 'cache'};
-  if (active?.key === key) return active.promise;
-  if (active) throw new Error('Ollama analyserar redan en video. Försök igen när analysen är klar.');
-  if (Date.now() < coolUntil && !message.manual) throw new Error('Ollama väntar efter ett anslutningsfel.');
-  const promise = (async () => {
-    try {
-      const start = Date.now();
-      const result = await analyze(config.model, input);
-      const now = Date.now();
-      await update('aiCache', cache => {
-        const fresh = Object.fromEntries(Object.entries(cache || {}).filter(([, entry]) => now - entry.at < 14 * DAY));
-        return cacheEntry(fresh, key, {at: now, result}, 350);
-      });
-      return {result, source: 'ollama', elapsedMs: now - start};
-    } catch (error) {
-      coolUntil = Date.now() + 60000;
-      throw new Error(error.name === 'TypeError' || error.name === 'TimeoutError'
-        ? 'Ollama svarade inte i tid. Kontrollera tjänsten och den valda modellen.' : error.message);
-    } finally { active = null; }
-  })();
-  active = {key, promise};
-  return promise;
-}
-
 async function handle(message, sender) {
   const ui = sender.url?.startsWith(chrome.runtime.getURL(''));
   const youtube = sender.url?.startsWith('https://www.youtube.com/');
   if (!ui && !youtube) throw new Error('Ogiltig avsändare.');
-  if (message.type === 'models' && ui) {
-    if (!(await has(OLLAMA_PERMISSION))) throw new Error('Åtkomst till localhost behöver godkännas.');
-    try { return await models(); } catch { throw new Error('Kunde inte nå Ollama på localhost:11434.'); }
-  }
   if (message.type === 'settings' && ui) {
     return update('settings', value => settings(message.replace ? message.patch : {...settings(value), ...message.patch}));
   }
@@ -127,24 +76,6 @@ async function handle(message, sender) {
   if (!youtube || !ID.test(message.id || '')) throw new Error('Ogiltig åtgärd eller video.');
   const values = await local.get(['settings', 'factKey']);
   const config = settings(values.settings);
-  if (message.type === 'analyze') {
-    const analysis = await doAnalysis(message, config);
-    const rating = channelRating(analysis.result, message.id);
-    const identities = channelIdentities(Array.isArray(message.channel) ? message.channel.slice(0, 5) : []);
-    if (config.aiSpam && rating && identities.length) {
-      await update('channelRatings', previous => {
-        const next = {...previous};
-        const at = Date.now();
-        for (const id of identities) {
-          if (!next[id] || rating.score < next[id].score) next[id] = {...rating, at};
-        }
-        const keys = Object.keys(next).sort((a, b) => next[b].at - next[a].at);
-        for (const id of keys.slice(3000)) delete next[id];
-        return next;
-      });
-    }
-    return analysis;
-  }
   if (!config.enabled || !config.factCheck) throw new Error('Aktivera faktakontroll i kontrollpanelen.');
   if (message.type === 'factSearch') {
     const claim = clean(message.claim, 350);

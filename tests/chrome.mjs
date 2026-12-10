@@ -46,6 +46,16 @@ try {
 
   await context.route(home + '**', async route => {
     const url = new URL(route.request().url());
+    if (url.pathname === '/watch' && url.searchParams.get('v') === 'ibcdefghijk') {
+      await new Promise(resolve => setTimeout(resolve, 750));
+      await route.fulfill({body: JSON.stringify({videoDetails: {videoId: 'ibcdefghijk'}})});
+      return;
+    }
+    if (url.pathname === '/oembed') {
+      await route.fulfill({json: {title: 'Video utan kanal på kortet', author_name: 'Kanaltest',
+        author_url: 'https://www.youtube.com/@kanaltest'}});
+      return;
+    }
     const html = url.pathname === '/watch' ? JSON.stringify({videoDetails: {
       videoId: url.searchParams.get('v'), title: 'Solen är en stjärna', author: 'Kanal',
       channelId: 'UC1234567890123456789012', shortDescription: 'Solen ger oss ljus.'
@@ -94,15 +104,10 @@ try {
   await wait(page, '#card-bbcdefghijk.yqf-priority');
   assert.ok(await page.locator('#card-bbcdefghijk .yqf-trusted').isVisible());
   assert.ok(await page.locator('#card-cbcdefghijk').isVisible());
-  await worker.evaluate(() => chrome.storage.local.set({'channelRatings': {
-    'handle:@film': {score: 20, reason: 'Testbetyg', videoId: 'gbcdefghijk', at: Date.now()}
-  }}));
-  await hidden(page, 'cbcdefghijk');
+  await page.locator('#card-cbcdefghijk').getByText('Kvalitet · Inga regelträffar', {exact: true}).waitFor();
   await page.evaluate(html => document.body.insertAdjacentHTML('beforeend', html),
-    card('ytd-video-renderer', 'hbcdefghijk', 'Film', 'En annan video från samma kanal', 'film'));
-  await hidden(page, 'hbcdefghijk');
-  await worker.evaluate(() => chrome.storage.local.remove('channelRatings'));
-  await page.locator('#card-cbcdefghijk').waitFor({state: 'visible'});
+    card('ytd-video-renderer', 'jbcdefghijk', 'Tester', 'You won’t believe the view', 'test'));
+  await page.locator('#card-jbcdefghijk').getByText('Kvalitet · 53', {exact: true}).waitFor();
   await page.evaluate(html => document.body.insertAdjacentHTML('beforeend', html),
     card('ytd-video-renderer', 'dbcdefghijk', 'AftonbladetTV', 'Historien', 'aftonbladettv') +
     card('ytd-compact-video-renderer', 'ebcdefghijk', 'Dagens Nyheter', 'Kultur', 'DagensNyheterDN'));
@@ -126,6 +131,17 @@ try {
   await popup.getByText('Faktakontroll', {exact: true}).first().click();
   await popup.getByRole('checkbox', {name: 'Aktivera faktakontroll'}).check();
   const quality = 'Öppna kvalitetsbedömning och kanalåtgärder';
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend',
+    '<ytd-video-renderer id="card-ibcdefghijk"><a href="/watch?v=ibcdefghijk">Miniatyr</a></ytd-video-renderer>'));
+  const unidentified = page.locator('#card-ibcdefghijk');
+  await unidentified.getByRole('button', {name: quality}).click();
+  await page.getByText('Hämtar kanaluppgifter…').waitFor();
+  await page.getByRole('heading', {name: 'Video utan kanal på kortet'}).waitFor();
+  await page.getByRole('button', {name: 'Lägg till på vitlistan'}).click();
+  await page.getByRole('dialog').waitFor({state: 'hidden'});
+  await unidentified.locator('.yqf-trusted').waitFor({state: 'visible'});
+  const trusted = await worker.evaluate(async () => (await chrome.storage.local.get('settings')).settings.trusted);
+  assert.ok(trusted.includes('https://www.youtube.com/@kanaltest'));
   await page.locator('#card-cbcdefghijk').getByRole('button', {name: quality}).click();
   await page.getByLabel('Konkret påstående').fill('Ett påstående som har granskats');
   await page.getByRole('textbox', {name: 'HTTPS-länk till granskad källa'}).fill('https://example.org/granskning');
@@ -140,40 +156,46 @@ try {
   assert.ok(await page.locator('#card-abcdefghijk').isVisible());
   console.log('Chrome: startkort, dynamisk sökning, rekommendationer, Shorts, faktadom, kanalåtgärd och avstängning godkända.');
 
-  if (process.env.YQF_TEST_OLLAMA) {
-    const cdp = await context.newCDPSession(popup);
-    await cdp.send('Browser.setPermission', {
-      permission: {name: 'local-network-access'}, setting: 'granted', origin
-    }).catch(() => {});
-    await popup.getByText('Lokal AI med Ollama', {exact: true}).click();
-    await popup.getByRole('checkbox', {name: 'Aktivera tillägget'}).check();
-    await popup.getByRole('checkbox', {name: 'Analysera med Ollama'}).check();
-    const model = process.env.YQF_TEST_OLLAMA;
-    try { await popup.locator('#model option').filter({hasText: model}).waitFor({state: 'attached', timeout: 10000}); }
-    catch (error) {
-      console.log('Ollama i kontrollpanelen:', await popup.locator('#status').textContent(),
-        await worker.evaluate(() => chrome.permissions.getAll()));
-      throw error;
-    }
-    await popup.locator('#model').selectOption(model);
-    await page.evaluate(() => {
-      history.pushState({}, '', '/watch?v=gbcdefghijk');
-      document.body.replaceChildren();
-      document.body.insertAdjacentHTML('beforeend', '<ytd-watch-metadata><h1>Solen är en stjärna</h1></ytd-watch-metadata><ytd-transcript-segment-renderer><span class="segment-text">Solen är en stjärna.</span></ytd-transcript-segment-renderer>');
-      document.dispatchEvent(new Event('yt-navigate-finish'));
-    });
-    await page.getByRole('button', {name: quality}).click();
-    const analyzeButton = page.getByRole('button', {name: 'Analysera med Ollama'});
-    await analyzeButton.click();
-    await page.getByText(/AI-bedömningen är klar efter|Visar en sparad AI-bedömning/).waitFor({timeout: 95000});
-    await page.getByText('Underlag med tillgänglig transkription.').waitFor();
-    const before = await worker.evaluate(async () => (await chrome.storage.local.get('aiCache')).aiCache);
-    await analyzeButton.click();
-    await page.getByText('Visar en sparad AI-bedömning.').waitFor({timeout: 10000});
-    const after = await worker.evaluate(async () => (await chrome.storage.local.get('aiCache')).aiCache);
-    assert.deepEqual(after, before);
-    console.log('Ollama i Chrome: transkription, modellanalys och återanvänd cache för samma underlag.');
+  await worker.evaluate(async () => {
+    const {settings} = await chrome.storage.local.get('settings');
+    await chrome.storage.local.set({settings: {...settings, enabled: true, factCheck: false}});
+  });
+  await worker.evaluate(() => chrome.storage.local.set({channelRatings: {
+    'handle:@film': {score: 0, reason: 'Tidigare modellbetyg', videoId: 'gbcdefghijk'}
+  }}));
+  const stalePage = await context.newPage();
+  await stalePage.goto(home);
+  const film = stalePage.locator('#card-cbcdefghijk');
+  await film.getByRole('button', {name: quality}).click();
+  const cdp = await context.newCDPSession(stalePage);
+  const worlds = [];
+  cdp.on('Runtime.executionContextCreated', ({context}) => {
+    if (context.auxData?.type === 'isolated') worlds.push(context.id);
+  });
+  await cdp.send('Runtime.enable');
+  let extensionWorld;
+  for (const contextId of worlds) {
+    const probe = await cdp.send('Runtime.evaluate', {contextId, expression: 'typeof YQF !== "undefined"'});
+    if (probe.result.value) extensionWorld = contextId;
   }
+  assert.ok(extensionWorld);
+  await worker.evaluate(() => { setTimeout(() => chrome.runtime.reload(), 100); });
+  let invalidated = false;
+  for (let attempt = 0; attempt < 50 && !invalidated; attempt++) {
+    const probe = await cdp.send('Runtime.evaluate', {contextId: extensionWorld, expression: '!chrome.runtime?.id'});
+    invalidated = probe.result.value === true;
+    if (!invalidated) await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.ok(invalidated);
+  await stalePage.getByRole('button', {name: 'Lägg till på vitlistan'}).click();
+  await stalePage.getByRole('heading', {name: 'Uppdatera YouTube-fliken'}).waitFor();
+  await Promise.all([
+    stalePage.waitForNavigation({waitUntil: 'domcontentloaded', timeout: 10000}),
+    stalePage.getByRole('button', {name: 'Uppdatera fliken'}).click()
+  ]);
+  assert.equal(await film.count(), 1);
+  assert.equal(await stalePage.getByRole('heading', {name: 'Uppdatera YouTube-fliken'}).count(), 0);
+  console.log('Chrome: en föråldrad tilläggskontext visar en fungerande knapp för att uppdatera fliken.');
 } finally {
   await context.close();
   await rm(profile, {recursive: true, force: true, maxRetries: 3});
